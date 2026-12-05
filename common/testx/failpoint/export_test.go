@@ -6,7 +6,3 @@ package failpoint
 func UndeclaredSwitch(name string) Switch {
 	return Switch{key: Key[bool]{name: name}}
 }
-
-func UndeclaredKey[T any](name string) Key[T] {
-	return Key[T]{name: name}
-}

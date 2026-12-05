@@ -78,6 +78,13 @@ func declaredDescription(name string) string {
 	return declaredKeys[name].description
 }
 
+func isDeclared(name string) bool {
+	keysMu.Lock()
+	defer keysMu.Unlock()
+	_, ok := declaredKeys[name]
+	return ok
+}
+
 // Switch is a failpoint key for taking an alternate branch.
 type Switch struct {
 	key Key[bool]
@@ -210,6 +217,12 @@ func NewKey[T any](name, desc string, opts ...KeyOption) Key[T] {
 		panic("failpoint: use NewFaultKey for error keys")
 	}
 	declare(name, desc, valueType, opts)
+	return Key[T]{name: name}
+}
+
+// UndeclaredKey returns an undeclared value key for internal use, such as behind a test hook.
+// It stays out of the inventory and requires no description. The name must be unique.
+func UndeclaredKey[T any](name string) Key[T] {
 	return Key[T]{name: name}
 }
 
