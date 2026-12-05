@@ -327,12 +327,12 @@ func (s *failpointSuite) TestRelease() {
 }
 
 func (s *failpointSuite) TestCall() {
-	s.Run("always", func(s *failpointSuite) {
+	s.Run("ignores the execution argument", func(s *failpointSuite) {
 		registry, fp := register(intKey)
 		fp.Call(func() int { return 44 })
-		for range 10 {
-			s.Equal(44, executeIntOrDefault(registry))
-		}
+		got, ok := intKey.ExecuteWith(registry, 21)
+		s.True(ok)
+		s.Equal(44, got)
 	})
 
 	s.Run("concurrent executions overlap", func(s *failpointSuite) {
@@ -362,14 +362,38 @@ func (s *failpointSuite) TestCall() {
 
 	s.Run("callback can delete its own registration", func(s *failpointSuite) {
 		registry, fp := register(intKey)
-		fp.Call(func() int {
+		fp.CallWith(func(int) int {
 			registry.Delete(intKey, failpoint.AnyScope)
 			return 42
 		})
 
-		s.Equal(42, executeIntOrDefault(registry))
+		got, ok := intKey.ExecuteWith(registry, 21)
+		s.True(ok)
+		s.Equal(42, got)
 		s.Equal(66, executeIntOrDefault(registry))
 	})
+}
+
+func (s *failpointSuite) TestCallWith() {
+	for _, tc := range []struct {
+		name string
+		arg  any
+		want int
+	}{
+		{name: "matching type", arg: 21, want: 42},
+		{name: "different type", arg: "21"},
+	} {
+		s.Run(tc.name, func(s *failpointSuite) {
+			registry := failpoint.NewRegistry()
+			fp := failpoint.New(intKey)
+			fp.CallWith(func(n int) int { return n * 2 })
+			registry.Set(fp, tenant.Matches("acme"))
+
+			got, ok := intKey.ExecuteWith(registry, tc.arg, tenant.Is("acme"))
+			s.True(ok)
+			s.Equal(tc.want, got)
+		})
+	}
 }
 
 func (s *failpointSuite) TestFail() {
@@ -413,6 +437,36 @@ func (s *failpointSuite) TestFail() {
 	s.Run("nil registry", func(s *failpointSuite) {
 		s.NoError(faultKey.Fail(s.Context(), nil))
 	})
+}
+
+func (s *failpointSuite) TestFaultCallWith() {
+	injected := errors.New("injected")
+	zeroArgument := errors.New("zero argument")
+	for _, tc := range []struct {
+		name string
+		arg  any
+		want error
+	}{
+		{name: "matching type", arg: 21, want: injected},
+		{name: "different type", arg: "21", want: zeroArgument},
+		{name: "no argument", want: zeroArgument},
+	} {
+		s.Run(tc.name, func(s *failpointSuite) {
+			registry, fp := register(faultKey)
+			fp.CallWith(func(n int) error {
+				if n == 0 {
+					return zeroArgument
+				}
+				return injected
+			})
+
+			if tc.arg == nil {
+				s.ErrorIs(faultKey.Fail(s.Context(), registry), tc.want)
+			} else {
+				s.ErrorIs(faultKey.FailWith(s.Context(), registry, tc.arg), tc.want)
+			}
+		})
+	}
 }
 
 func (s *failpointSuite) TestFaultBlock() {

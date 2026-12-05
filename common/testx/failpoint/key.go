@@ -135,7 +135,7 @@ func (k Switch) Trip(registry *Registry, scope ...ScopeValue) bool {
 	if !ok {
 		return false
 	}
-	on, _, _ := typed.execute(context.Background())
+	on, _, _ := typed.execute(context.Background(), nil)
 	return on
 }
 
@@ -176,6 +176,11 @@ func (k FaultKey) NewFailpoint() *Failpoint[error] {
 // Pause, or rule delay, Fail returns ctx.Err().
 // A nil Registry has no failpoints or rules.
 func (k FaultKey) Fail(ctx context.Context, registry *Registry, scope ...ScopeValue) error {
+	return k.FailWith(ctx, registry, nil, scope...)
+}
+
+// FailWith is Fail with an argument for callbacks configured by CallWith.
+func (k FaultKey) FailWith(ctx context.Context, registry *Registry, arg any, scope ...ScopeValue) error {
 	if registry == nil {
 		return nil
 	}
@@ -190,16 +195,11 @@ func (k FaultKey) Fail(ctx context.Context, registry *Registry, scope ...ScopeVa
 	if !ok {
 		return nil
 	}
-	value, _, err := typed.execute(ctx)
+	value, _, err := typed.execute(ctx, arg)
 	if err != nil {
 		return err
 	}
 	return value
-}
-
-// FailWith behaves like Fail. Call callbacks take no arguments.
-func (k FaultKey) FailWith(ctx context.Context, registry *Registry, _ any, scope ...ScopeValue) error {
-	return k.Fail(ctx, registry, scope...)
 }
 
 // Key is the key of a failpoint that gives a call site a value of type T. Only test registrations
@@ -253,6 +253,11 @@ func (k Key[T]) NewFailpoint() *Failpoint[T] {
 //
 // A nil Registry has no failpoints.
 func (k Key[T]) Execute(registry *Registry, scope ...ScopeValue) (value T, ok bool) {
+	return k.ExecuteWith(registry, nil, scope...)
+}
+
+// ExecuteWith is Execute with an argument for callbacks configured by CallWith.
+func (k Key[T]) ExecuteWith(registry *Registry, arg any, scope ...ScopeValue) (value T, ok bool) {
 	if registry == nil {
 		return value, false
 	}
@@ -260,6 +265,6 @@ func (k Key[T]) Execute(registry *Registry, scope ...ScopeValue) (value T, ok bo
 	if !ok {
 		return value, false
 	}
-	value, ok, _ = fp.execute(context.Background())
+	value, ok, _ = fp.execute(context.Background(), arg)
 	return value, ok
 }
