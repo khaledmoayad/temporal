@@ -2,35 +2,10 @@ package failpoint
 
 import (
 	"context"
-	"fmt"
 	"reflect"
-	"strings"
-	"sync"
 )
-
-var (
-	keysMu       sync.Mutex
-	declaredKeys = map[string]keyInfo{}
-)
-
-type keyInfo struct {
-	description string
-	noChaos     bool
-	// valueType is nil for a Switch, error for a FaultKey, and T for a Key[T].
-	valueType reflect.Type
-}
 
 var errorType = reflect.TypeFor[error]()
-
-// KeyOption changes how a key is declared.
-type KeyOption func(*keyInfo)
-
-// NoChaos declares a key that rules never fire. Use it for a key whose firing is not legal
-// behavior of the production code, such as a test's synchronization point. A pattern skips the key
-// and a rule that names it is an error; a failpoint that a test registers still fires it.
-func NoChaos(info *keyInfo) {
-	info.noChaos = true
-}
 
 // KeyOf associates a key with its failpoint type.
 type KeyOf[F any] interface {
@@ -43,46 +18,6 @@ type KeyOf[F any] interface {
 type AnyKey interface {
 	Name() string
 	anyKey()
-}
-
-// A description is required so every declaration can be reported.
-func declare(name, desc string, valueType reflect.Type, opts []KeyOption) {
-	if name == "" {
-		//nolint:forbidigo // an empty key name is a programming error
-		panic("failpoint: empty key name")
-	}
-	if strings.Contains(name, "*") {
-		//nolint:forbidigo // a name with a wildcard cannot be named exactly by a rule
-		panic(fmt.Sprintf("failpoint: key %q contains \"*\", which a rule reads as a pattern", name))
-	}
-	if desc == "" {
-		//nolint:forbidigo // an undocumented key is a programming error
-		panic(fmt.Sprintf("failpoint: key %q has no description", name))
-	}
-	keysMu.Lock()
-	defer keysMu.Unlock()
-	if _, ok := declaredKeys[name]; ok {
-		//nolint:forbidigo // duplicate key is a programming error
-		panic(fmt.Sprintf("failpoint: duplicate key %q", name))
-	}
-	info := keyInfo{description: desc, valueType: valueType}
-	for _, opt := range opts {
-		opt(&info)
-	}
-	declaredKeys[name] = info
-}
-
-func declaredDescription(name string) string {
-	keysMu.Lock()
-	defer keysMu.Unlock()
-	return declaredKeys[name].description
-}
-
-func isDeclared(name string) bool {
-	keysMu.Lock()
-	defer keysMu.Unlock()
-	_, ok := declaredKeys[name]
-	return ok
 }
 
 // Switch is a failpoint key for taking an alternate branch.
@@ -119,10 +54,10 @@ func (k Switch) NewFailpoint() *SwitchFailpoint {
 	return &SwitchFailpoint{engine: k.key.NewFailpoint()}
 }
 
-// Trip reports whether the switch takes its alternate branch. A matching registration overrides rules,
-// even if disabled. Only On trips a registered switch. Otherwise the first matching rule decides.
+// Trip reports whether an On registration or a switch rule fires. A matching registration
+// overrides rules, even if disabled. Otherwise the first matching rule decides.
 //
-// A nil Registry has no failpoints and no rules.
+// A nil Registry has no failpoints and no rules. See Registry.NeverExecuted for execution tracking.
 func (k Switch) Trip(registry *Registry, scope ...ScopeValue) bool {
 	if registry == nil {
 		return false
@@ -174,7 +109,8 @@ func (k FaultKey) NewFailpoint() *Failpoint[error] {
 // Fail uses a matching registration or the first matching rule. It returns a configured error, or
 // nil if no error is configured or a wait completes or is released. If ctx ends during a Block,
 // Pause, or rule delay, Fail returns ctx.Err().
-// A nil Registry has no failpoints or rules.
+//
+// A nil Registry has no failpoints or rules. See Registry.NeverExecuted for execution tracking.
 func (k FaultKey) Fail(ctx context.Context, registry *Registry, scope ...ScopeValue) error {
 	return k.FailWith(ctx, registry, nil, scope...)
 }
@@ -251,7 +187,7 @@ func (k Key[T]) NewFailpoint() *Failpoint[T] {
 // value and false if no failpoint applies, the failpoint is off, or a blocked or paused execution resumes.
 // It uses the same registration lookup as Switch.Trip.
 //
-// A nil Registry has no failpoints.
+// A nil Registry has no failpoints. See Registry.NeverExecuted for execution tracking.
 func (k Key[T]) Execute(registry *Registry, scope ...ScopeValue) (value T, ok bool) {
 	return k.ExecuteWith(registry, nil, scope...)
 }
