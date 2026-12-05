@@ -86,7 +86,7 @@ func (r *Registry) resolve(name string, scope Scope) (entry, ruleResult) {
 
 // Set registers fp for its key and matcher, replacing the failpoint registered for the same key
 // and matcher, if any. A replaced failpoint is disabled, which releases the executions that it
-// blocks. It panics if fp is nil or its key has an empty name.
+// blocks or pauses. It panics if fp is nil or its key has an empty name.
 func (r *Registry) Set[F failpointFacade](fp F, matcher Matcher) {
 	// A typed nil pointer is a nil failpoint too.
 	if v := reflect.ValueOf(fp); !v.IsValid() || v.IsNil() {
@@ -134,7 +134,7 @@ func (r *Registry) Set[F failpointFacade](fp F, matcher Matcher) {
 }
 
 // Delete removes the failpoint registered for key and matcher, if any, and disables it, which
-// releases the executions that it blocks.
+// releases the executions that it blocks or pauses.
 func (r *Registry) Delete(key AnyKey, matcher Matcher) {
 	r.delete(key.Name(), matcher, nil)
 }
@@ -183,11 +183,11 @@ func (r *Registry) delete(name string, matcher Matcher, expected entry) bool {
 // The first rule that matches the key and the scope decides, even if it did not activate the key. A
 // rule with an ActivationProbability of 0 therefore keeps a key out of the rules after it.
 //
-// SetRules rejects rules shadowed by an earlier rule of the same kind.
+// SetRules rejects rules shadowed by an earlier rule targeting the same kind of key.
 //
 // SetRules leaves the registry unchanged on validation errors. For example, an exact key must be
-// declared and support the rule's kind, and rules of the same kind must have distinct key and scope
-// pairs. Patterns may match no keys. An empty RuleSet clears the rules.
+// declared and support the rule's kind, and rules targeting the same kind of key must have distinct
+// key and scope pairs. Patterns may match no keys. An empty RuleSet clears the rules.
 //
 // A rule equal to one in the previous list keeps its execution counters, unless the seed changes.
 // Any other rule starts with fresh counters and fresh activation decisions.

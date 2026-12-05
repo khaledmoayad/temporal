@@ -14,7 +14,9 @@ const (
 	// ActionBlock holds executions until the failpoint is disabled or reconfigured, or until a
 	// FaultKey execution's context ends.
 	ActionBlock
-	_ // Keep the values of the following actions stable.
+	// ActionPause delays executions until the duration elapses, the failpoint is released,
+	// or a FaultKey execution's context ends.
+	ActionPause
 	// ActionCall runs a callback and supplies its result for value and fault keys.
 	ActionCall
 	// ActionOn activates a switch failpoint (e.g. "skip cache" or "use smaller batch"). Call sites
@@ -30,6 +32,8 @@ func (a Action) String() string {
 		return "Return"
 	case ActionBlock:
 		return "Block"
+	case ActionPause:
+		return "Pause"
 	case ActionCall:
 		return "Call"
 	case ActionOn:
