@@ -20,6 +20,8 @@ type keyInfo struct {
 	valueType reflect.Type
 }
 
+var errorType = reflect.TypeFor[error]()
+
 // KeyOption changes how a key is declared.
 type KeyOption func(*keyInfo)
 
@@ -118,9 +120,9 @@ func (k Switch) Trip(registry *Registry, scope ...ScopeValue) bool {
 	if registry == nil {
 		return false
 	}
-	fp, ruleFired := registry.resolve(k.key.name, scope, true)
+	fp, result := registry.resolve(k.key.name, scope)
 	if fp == nil {
-		return ruleFired
+		return result.fired
 	}
 	typed, ok := fp.(*Failpoint[bool])
 	if !ok {
@@ -137,7 +139,7 @@ type FaultKey struct {
 
 // NewFaultKey declares a fault key with the same name and description requirements as NewSwitch.
 func NewFaultKey(name, description string, opts ...KeyOption) FaultKey {
-	declare(name, description, reflect.TypeFor[error](), opts)
+	declare(name, description, errorType, opts)
 	return FaultKey{key: Key[error]{name: name}}
 }
 
@@ -162,15 +164,23 @@ func (k FaultKey) NewFailpoint() *Failpoint[error] {
 	return k.key.NewFailpoint()
 }
 
-// Fail returns the configured error, or nil if the failpoint is absent, off, or released from Block.
+// Fail returns the error from a matching registration or, if none matches, from the first matching
+// rule. It returns nil if neither supplies an error or if the failpoint is released from Block.
 // If ctx ends while a block holds the execution, Fail returns ctx.Err().
-// A nil Registry has no failpoints.
+// A nil Registry has no failpoints or rules.
 func (k FaultKey) Fail(ctx context.Context, registry *Registry, scope ...ScopeValue) error {
-	fp := k.key.lookup(registry, scope)
-	if fp == nil {
+	if registry == nil {
 		return nil
 	}
-	value, _, err := fp.execute(ctx)
+	fp, result := registry.resolve(k.key.name, scope)
+	if fp == nil {
+		return result.err
+	}
+	typed, ok := fp.(*Failpoint[error])
+	if !ok {
+		return nil
+	}
+	value, _, err := typed.execute(ctx)
 	if err != nil {
 		return err
 	}
@@ -182,9 +192,8 @@ func (k FaultKey) FailWith(ctx context.Context, registry *Registry, _ any, scope
 	return k.Fail(ctx, registry, scope...)
 }
 
-// Key is the key of a failpoint that gives a call site a value. T is
-// the type of the value. Rules fire only switches, so a value key is only fired by the failpoint
-// of a test.
+// Key is the key of a failpoint that gives a call site a value of type T. Only test registrations
+// fire value keys.
 type Key[T any] struct {
 	name string
 }
@@ -193,7 +202,7 @@ type Key[T any] struct {
 // Use NewFaultKey for error keys.
 func NewKey[T any](name, desc string, opts ...KeyOption) Key[T] {
 	valueType := reflect.TypeFor[T]()
-	if valueType == reflect.TypeFor[error]() {
+	if valueType == errorType {
 		//nolint:forbidigo // declaring an error key with NewKey is a programming error
 		panic("failpoint: use NewFaultKey for error keys")
 	}
@@ -224,23 +233,17 @@ func (k Key[T]) NewFailpoint() *Failpoint[T] {
 
 // Execute returns the value that the failpoint for the scope sets, and true. It returns the zero
 // value and false if no failpoint applies, the failpoint is off, or a blocked execution resumes.
-// It uses the same registration lookup as Switch.Trip. Rules only apply to switches.
+// It uses the same registration lookup as Switch.Trip.
 //
 // A nil Registry has no failpoints.
 func (k Key[T]) Execute(registry *Registry, scope ...ScopeValue) (value T, ok bool) {
-	fp := k.lookup(registry, scope)
-	if fp == nil {
+	if registry == nil {
+		return value, false
+	}
+	fp, ok := registry.lookup(k.name, scope).(*Failpoint[T])
+	if !ok {
 		return value, false
 	}
 	value, ok, _ = fp.execute(context.Background())
 	return value, ok
-}
-
-func (k Key[T]) lookup(registry *Registry, scope Scope) *Failpoint[T] {
-	if registry == nil {
-		return nil
-	}
-	fp, _ := registry.resolve(k.name, scope, false)
-	typed, _ := fp.(*Failpoint[T])
-	return typed
 }

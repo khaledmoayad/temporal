@@ -76,15 +76,10 @@ func (r *Registry) lookup(name string, scope Scope) entry {
 	return best
 }
 
-// resolve returns the failpoint that applies to the execution of name in scope, which the caller
-// executes. If none applies and rules is true, the first rule that matches decides instead, and
-// ruleFired reports whether it fires.
-func (r *Registry) resolve(name string, scope Scope, rules bool) (fp entry, ruleFired bool) {
+// resolve gives matching registrations precedence, even when they are off.
+func (r *Registry) resolve(name string, scope Scope) (entry, ruleResult) {
 	if fp := r.lookup(name, scope); fp != nil {
-		return fp, false
-	}
-	if !rules {
-		return nil, false
+		return fp, ruleResult{}
 	}
 	return nil, r.fireRule(name, scope)
 }
@@ -188,12 +183,11 @@ func (r *Registry) delete(name string, matcher Matcher, expected entry) bool {
 // The first rule that matches the key and the scope decides, even if it did not activate the key. A
 // rule with an ActivationProbability of 0 therefore keeps a key out of the rules after it.
 //
-// SetRules returns an error for a rule that an earlier rule always decides first, such as an exact
-// key after a pattern that matches it, since it could never fire.
+// SetRules rejects rules shadowed by an earlier rule of the same kind.
 //
-// SetRules changes nothing and returns an error if a rule is invalid: an empty key, a probability
-// outside [0, 1], a key that is neither a pattern nor declared, or the same key and scope as
-// another rule. A pattern that matches no key is valid. An empty RuleSet clears the rules.
+// SetRules leaves the registry unchanged on validation errors. For example, an exact key must be
+// declared and support the rule's kind, and rules of the same kind must have distinct key and scope
+// pairs. Patterns may match no keys. An empty RuleSet clears the rules.
 //
 // A rule equal to one in the previous list keeps its execution counters, unless the seed changes.
 // Any other rule starts with fresh counters and fresh activation decisions.
@@ -226,17 +220,17 @@ func (r *Registry) ClearRules(set RuleSet) bool {
 	return true
 }
 
-// fireRule reports whether the first rule that matches the key name and the scope fires.
-func (r *Registry) fireRule(name string, scope Scope) bool {
+// fireRule stops at the first match, even if it doesn't fire.
+func (r *Registry) fireRule(name string, scope Scope) ruleResult {
 	list := r.rules.Load()
-	// A zero Switch has no name, which a pattern would otherwise match.
+	// A zero key has no name, which a pattern would otherwise match.
 	if list == nil || name == "" {
-		return false
+		return ruleResult{}
 	}
 	for _, c := range list.candidates(keyName(name)) {
 		if c.rule.Scope.matches(scope) {
 			return c.fire(list.seed, scope)
 		}
 	}
-	return false
+	return ruleResult{}
 }

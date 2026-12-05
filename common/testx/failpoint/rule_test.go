@@ -220,14 +220,12 @@ func (s *rulesSuite) TestRulesDoNotApplyTo() {
 		s.True(testSwitch.Trip(registry))
 	})
 
-	for _, key := range []failpoint.AnyKey{faultKey, intKey} {
-		s.Run("a rule cannot name "+key.Name(), func(s *rulesSuite) {
-			registry := failpoint.NewRegistry()
-			s.ErrorContains(registry.SetRules(failpoint.RuleSet{Seed: 1, Rules: []failpoint.Rule{
-				{Key: failpoint.KeyPattern(key.Name()), Probability: 1},
-			}}), "not a switch")
-		})
-	}
+	s.Run("a switch rule cannot name a value key", func(s *rulesSuite) {
+		registry := failpoint.NewRegistry()
+		s.ErrorContains(registry.SetRules(failpoint.RuleSet{Seed: 1, Rules: []failpoint.Rule{
+			{Key: failpoint.KeyPattern(intKey.Name()), Probability: 1},
+		}}), "is a value key. Rules require a switch or a fault key")
+	})
 }
 
 func (s *rulesSuite) TestScope() {
