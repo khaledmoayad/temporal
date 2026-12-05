@@ -22,6 +22,26 @@ func (s *keySuite) TestKey() {
 	s.Empty(failpoint.UndeclaredSwitch("test.undeclared").Description())
 }
 
+func (s *keySuite) TestNewKey() {
+	s.Equal("test.int", intKey.Name())
+	s.Equal("test.int", intKey.String())
+	s.Equal("test key", intKey.Description())
+	s.Panics(func() { failpoint.NewKey[int]("test.int", "test key") }, "a key and a switch share the names")
+	s.Panics(func() { failpoint.NewKey[int]("test.switch", "test key") })
+	s.Panics(func() { failpoint.NewKey[int]("test.int2.*", "test key") })
+	s.Panics(func() { failpoint.NewKey[int]("test.undescribed", "") })
+	s.PanicsWithValue("failpoint: use NewFaultKey for error keys", func() {
+		failpoint.NewKey[error]("test.useFaultKey", "test key")
+	})
+}
+
+func (s *keySuite) TestNewFaultKey() {
+	s.Equal("test.error", faultKey.Name())
+	s.Equal("test.error", faultKey.String())
+	s.Equal("test key", faultKey.Description())
+	s.Panics(func() { failpoint.NewFaultKey("test.int", "test key") })
+}
+
 func (s *keySuite) TestNewSwitchPanics() {
 	s.Run("duplicate name", func(s *keySuite) {
 		s.Panics(func() { failpoint.NewSwitch("test.switch", "test key") })
